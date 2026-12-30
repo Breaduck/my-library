@@ -56,7 +56,11 @@ export function mapGenre(category: string): string | undefined {
    "채식주의자(리마스터판)(양장본 HardCover)" → "채식주의자"
    "[큰글자] 책 제목" → "책 제목" */
 export function cleanTitle(raw: string): string {
-  let t = raw.replace(/<[^>]+>/g, '').trim();
+  // 태그를 먼저 지운 뒤 엔티티를 풀어야 '&lt;파친코&gt;' 같은 제목이 태그로 오인돼 사라지지 않는다
+  let t = raw.replace(/<[^>]+>/g, '')
+    .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"')
+    .replace(/&#0?39;|&apos;/g, "'").replace(/&amp;/g, '&')
+    .trim();
   const dash = t.indexOf(' - ');
   if (dash > 0) t = t.slice(0, dash).trim();
   t = t.replace(/^\[[^\]]+\]\s*/, '');
