@@ -7,6 +7,13 @@ interface Props {
   initialQuery?: string;
 }
 
+// 한글은 조합 중에 "해리ㅍ"처럼 낱자음이 끝에 붙은 채로 입력값이 들어온다.
+// 그대로 검색하면 결과가 0건이라 타이핑 도중 '검색 결과가 없어요'가 깜빡이므로,
+// 아직 완성되지 않은 끝 낱자는 떼고 완성된 부분("해리")만으로 검색한다.
+function toEffective(raw: string): string {
+  return raw.trim().replace(/[\u3131-\u318E]+$/, '').trim();
+}
+
 export default function BookSearch({ onSelect, initialQuery = '' }: Props) {
   const [query, setQuery] = useState(initialQuery);
   const [results, setResults] = useState<BookSearchResult[]>([]);
@@ -14,25 +21,43 @@ export default function BookSearch({ onSelect, initialQuery = '' }: Props) {
   const [open, setOpen] = useState(false);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const wrapperRef = useRef<HTMLDivElement>(null);
+  // 가장 최근에 보낸 검색의 번호 — 늦게 도착한 옛 응답이 새 결과를 덮어쓰지 못하게 한다.
+  const requestRef = useRef(0);
+  // 마지막으로 실제 검색한 검색어 — 같은 말이면 다시 부르지 않는다.
+  const searchedRef = useRef('');
+
+  const effectiveQuery = toEffective(query);
 
   useEffect(() => {
     if (timerRef.current) clearTimeout(timerRef.current);
-    if (!query.trim()) {
+    if (!effectiveQuery) {
+      requestRef.current++; // 진행 중이던 검색 결과는 버린다
+      searchedRef.current = '';
       setResults([]);
       setOpen(false);
+      setLoading(false);
+      return;
+    }
+    if (effectiveQuery === searchedRef.current) {
+      // 이미 이 검색어의 결과를 보여주고 있다(예: 글자를 더 쳤다가 지움) — 그사이 나간 검색은 버린다
+      requestRef.current++;
+      setLoading(false);
       return;
     }
     timerRef.current = setTimeout(async () => {
+      const id = ++requestRef.current;
       setLoading(true);
-      const data = await searchBooks(query);
+      const data = await searchBooks(effectiveQuery);
+      if (id !== requestRef.current) return; // 그사이 더 새로운 검색이 나갔다
+      searchedRef.current = effectiveQuery;
       setResults(data);
       setOpen(true);
       setLoading(false);
-    }, 400);
+    }, 350);
     return () => {
       if (timerRef.current) clearTimeout(timerRef.current);
     };
-  }, [query]);
+  }, [effectiveQuery]);
 
   useEffect(() => {
     function handler(e: MouseEvent) {
@@ -46,6 +71,10 @@ export default function BookSearch({ onSelect, initialQuery = '' }: Props) {
 
   function handleSelect(result: BookSearchResult) {
     onSelect(result);
+    // 고른 제목이 입력창에 들어가면서 검색이 한 번 더 돌아 목록이 다시 열리던 문제 방지
+    searchedRef.current = toEffective(result.title);
+    requestRef.current++;
+    setLoading(false);
     setQuery(result.title);
     setOpen(false);
   }
@@ -99,7 +128,7 @@ export default function BookSearch({ onSelect, initialQuery = '' }: Props) {
         </div>
       )}
 
-      {open && !loading && results.length === 0 && query.trim() && (
+      {open && !loading && results.length === 0 && effectiveQuery && effectiveQuery === searchedRef.current && (
         <div
           className="absolute top-full mt-2 w-full bg-white rounded-2xl z-50 px-4 py-6 text-center"
           style={{ boxShadow: '0 8px 32px rgba(0,0,0,0.14)' }}

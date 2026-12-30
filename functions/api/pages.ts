@@ -1,65 +1,26 @@
-interface Env {
-  ALADIN_TTB_KEY: string;
-}
+// 쪽수 조회. 카카오 책 검색은 쪽수를 주지 않아서, 책을 고른 뒤 여기서 따로 찾는다.
+// (예전엔 알라딘 ItemLookUp을 썼지만 2026-10-30 서비스 종료.)
+import { BookEnv, googlePagesByIsbn, googlePagesByTitle, openLibraryPagesByIsbn, openLibraryPagesByTitle } from '../_lib/books';
 
 function json(data: unknown) {
   return new Response(JSON.stringify(data), { headers: { 'Content-Type': 'application/json' } });
 }
 
-async function pagesByAladinIsbn(isbn: string, key: string): Promise<number | null> {
-  try {
-    const res = await fetch(
-      `https://www.aladin.co.kr/ttb/api/ItemLookUp.aspx?ttbkey=${key}&itemIdType=ISBN13&ItemId=${isbn}&output=js&Version=20131101&OptResult=subInfo`
-    );
-    if (!res.ok) return null;
-    const data = await res.json() as { item?: { itemPage?: number; subInfo?: { itemPage?: number } }[] };
-    const item = data.item?.[0];
-    const page = item?.itemPage ?? item?.subInfo?.itemPage;
-    return typeof page === 'number' && page > 0 ? page : null;
-  } catch {
-    return null;
-  }
-}
+export const onRequestGet: PagesFunction<BookEnv> = async ({ request, env }) => {
+  const url = new URL(request.url);
+  // ISBN은 외부 API 주소에 그대로 들어가므로 숫자(와 체크문자 X)만 남긴다
+  const isbn = (url.searchParams.get('isbn') ?? '').replace(/[^\dXx]/g, '');
+  const title = url.searchParams.get('title')?.trim().slice(0, 100);
+  const author = url.searchParams.get('author')?.trim().slice(0, 100);
+  const key = env.GOOGLE_BOOKS_API_KEY;
 
-async function pagesByOpenLibraryIsbn(isbn: string): Promise<number | null> {
-  try {
-    const res = await fetch(`https://openlibrary.org/api/books?bibkeys=ISBN:${isbn}&format=json&jscmd=data`);
-    if (!res.ok) return null;
-    const data = await res.json() as Record<string, { number_of_pages?: number }>;
-    const pages = data[`ISBN:${isbn}`]?.number_of_pages;
-    return typeof pages === 'number' ? pages : null;
-  } catch {
-    return null;
-  }
-}
-
-async function pagesByTitle(title: string, author?: string): Promise<number | null> {
-  try {
-    const q = author ? `${title} ${author}` : title;
-    const res = await fetch(`https://openlibrary.org/search.json?q=${encodeURIComponent(q)}&limit=5&fields=title,number_of_pages`);
-    if (!res.ok) return null;
-    const data = await res.json() as { docs?: { number_of_pages?: number }[] };
-    const first = (data.docs ?? []).find((d) => (d.number_of_pages ?? 0) > 0);
-    return first?.number_of_pages ?? null;
-  } catch {
-    return null;
-  }
-}
-
-export const onRequestGet: PagesFunction<Env> = async (context) => {
-  const url = new URL(context.request.url);
-  const isbn = url.searchParams.get('isbn')?.trim();
-  const title = url.searchParams.get('title')?.trim();
-  const author = url.searchParams.get('author')?.trim();
-  const key = context.env.ALADIN_TTB_KEY;
-
-  if (isbn) {
-    const pages = (key ? await pagesByAladinIsbn(isbn, key) : null) ?? await pagesByOpenLibraryIsbn(isbn);
+  if (isbn.length === 10 || isbn.length === 13) {
+    const pages = await googlePagesByIsbn(isbn, key) ?? await openLibraryPagesByIsbn(isbn);
     if (pages) return json({ pages });
   }
 
   if (title) {
-    const pages = await pagesByTitle(title, author);
+    const pages = await googlePagesByTitle(title, author, key) ?? await openLibraryPagesByTitle(title, author);
     if (pages) return json({ pages });
   }
 
