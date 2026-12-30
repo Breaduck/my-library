@@ -149,18 +149,52 @@ export function pickIsbn(raw: string | undefined): string {
   return parts.find((p) => p.length === 13) || parts[0] || '';
 }
 
-export async function searchKakao(query: string, key: string): Promise<SearchResult[]> {
+export interface KakaoOutcome {
+  results: SearchResult[];
+  /** 'ok' 또는 실패 사유(HTTP 상태·카카오 오류 종류). 키 값은 절대 담지 않는다. */
+  diag: string;
+}
+
+/** 시크릿에 흔히 섞여 들어오는 공백·따옴표·'KakaoAK ' 접두어를 걷어낸다. */
+function normalizeKakaoKey(raw: string): string {
+  return raw.trim().replace(/^["']|["']$/g, '').replace(/^KakaoAK\s+/i, '').trim();
+}
+
+/** 카카오 오류 문구에서 키로 보이는 값을 가린다(문구에 appKey가 그대로 실려 오는 경우가 있다). */
+function redact(message: string, key: string): string {
+  return message.split(key).join('***').replace(/[A-Za-z0-9]{16,}/g, '***').slice(0, 160);
+}
+
+export async function searchKakaoDetailed(query: string, rawKey: string): Promise<KakaoOutcome> {
+  const key = normalizeKakaoKey(rawKey);
+  if (!key) return { results: [], diag: 'empty-key' };
+
   const digits = query.replace(/[-\s]/g, '');
   const isIsbn = /^(\d{13}|\d{9}[\dXx])$/.test(digits);
   const params = new URLSearchParams({ query: isIsbn ? digits : query, size: '20' });
   if (isIsbn) params.set('target', 'isbn');
 
-  const data = await getJson<{ documents?: KakaoDoc[] }>(
-    `https://dapi.kakao.com/v3/search/book?${params.toString()}`,
-    { headers: { Authorization: `KakaoAK ${key}` } }
-  );
-  const docs = data?.documents ?? [];
-  return docs
+  let docs: KakaoDoc[] = [];
+  try {
+    const res = await fetch(`https://dapi.kakao.com/v3/search/book?${params.toString()}`, {
+      headers: { Authorization: `KakaoAK ${key}` },
+      signal: AbortSignal.timeout(6000),
+    });
+    if (!res.ok) {
+      let detail = '';
+      try {
+        const body = await res.json() as { errorType?: string; message?: string; msg?: string; code?: number };
+        detail = [body.errorType, body.code, body.message ?? body.msg].filter((v) => v !== undefined && v !== '').join(' ');
+      } catch { /* 본문이 JSON이 아니면 상태 코드만 */ }
+      return { results: [], diag: `http-${res.status} len${key.length} ${redact(detail, key)}`.trim() };
+    }
+    const data = await res.json() as { documents?: KakaoDoc[] };
+    docs = data?.documents ?? [];
+  } catch {
+    return { results: [], diag: 'network' };
+  }
+
+  const results = docs
     .filter((d) => d.title && isBookOnly(d.title))
     .map((d) => ({
       title: cleanTitle(d.title as string),
@@ -168,6 +202,11 @@ export async function searchKakao(query: string, key: string): Promise<SearchRes
       coverUrl: upgradeKakaoCover(d.thumbnail ?? ''),
       isbn: pickIsbn(d.isbn),
     }));
+  return { results, diag: results.length > 0 ? 'ok' : `ok-empty(${docs.length})` };
+}
+
+export async function searchKakao(query: string, key: string): Promise<SearchResult[]> {
+  return (await searchKakaoDetailed(query, key)).results;
 }
 
 /* ── Google Books ─────────────────────────────────────────────────────────── */
