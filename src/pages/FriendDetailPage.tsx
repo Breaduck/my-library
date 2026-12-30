@@ -75,9 +75,10 @@ export default function FriendDetailPage() {
   const email = decodeURIComponent(rawEmail ?? '');
   const navigate = useNavigate();
   const { signedIn, profile, signIn } = useAuth();
-  const { friends, loading: friendsLoading, remove } = useFriends(signedIn);
-  const { books, loading: booksLoading, error } = useFriendBooks(signedIn ? email : undefined);
-  const { stats } = useFriendStats(signedIn ? email : undefined);
+  const { friends, loading: friendsLoading, remove, refresh: refreshFriends } = useFriends(signedIn);
+  const { books, loading: booksLoading, error, needsReauth, reload: reloadBooks } = useFriendBooks(signedIn ? email : undefined);
+  const [statsKey, setStatsKey] = useState(0);
+  const { stats } = useFriendStats(signedIn ? email : undefined, statsKey);
   const [viewMode, setViewMode] = useState<ViewMode>('grid');
   const [openBook, setOpenBook] = useState<SharedBook | null>(null);
   const [confirmRemove, setConfirmRemove] = useState(false);
@@ -87,6 +88,13 @@ export default function FriendDetailPage() {
 
   const friend = friends.find((f) => f.email === email);
   const reading = books.filter((b) => b.status === 'reading');
+
+  // '다시 연결/다시 시도' — 버튼 클릭이라 구글 재인증 팝업을 띄워도 차단되지 않는다.
+  // 성공하면 90일 세션이 발급돼 이후로는 다시 끊기지 않는다.
+  async function handleReconnect() {
+    const ok = await reloadBooks(true);
+    if (ok) { setStatsKey((k) => k + 1); void refreshFriends(); }
+  }
 
   async function handleRemove() {
     setRemoving(true);
@@ -140,6 +148,22 @@ export default function FriendDetailPage() {
             친구 끊기
           </button>
         </div>
+
+        {/* 불러오기 실패 — 예전엔 빨간 글씨 한 줄만 남고 서재가 통째로 비었다.
+            이제 이유와 해결 버튼을 보여주고, 아래엔 마지막으로 본 서재를 그대로 둔다. */}
+        {error && (
+          <div className="bg-[#FFF8E7] border border-[#F2CA8A] rounded-2xl px-4 py-3 flex items-center gap-3 mb-5">
+            <span className="text-lg">🔌</span>
+            <p className="flex-1 text-[12px] text-[#6E4E14] leading-snug">
+              {error}
+              {books.length > 0 && <><br />마지막으로 본 서재를 보여드리고 있어요</>}
+            </p>
+            <button onClick={() => void handleReconnect()} disabled={booksLoading}
+              className="px-3 py-1.5 rounded-full bg-[#1D1D1F] text-white text-[11px] font-semibold hover:bg-[#3A3A3C] disabled:opacity-40 transition-colors flex-shrink-0">
+              {needsReauth ? '다시 연결' : '다시 시도'}
+            </button>
+          </div>
+        )}
 
         {stats && (
           <div className="grid grid-cols-3 gap-2 mb-5">
@@ -203,10 +227,12 @@ export default function FriendDetailPage() {
           </div>
         </div>
 
-        {booksLoading ? (
+        {booksLoading && books.length === 0 ? (
           <p className="text-sm text-[#AEAEB2] text-center py-10">불러오는 중...</p>
-        ) : error ? (
-          <p className="text-sm text-red-500 text-center py-10">{error}</p>
+        ) : error && books.length === 0 ? (
+          <p className="text-sm text-[#AEAEB2] text-center py-10">
+            {needsReauth ? "위의 '다시 연결'을 누르면 서재가 보여요" : "위의 '다시 시도'를 눌러주세요"}
+          </p>
         ) : books.length === 0 ? (
           <p className="text-sm text-[#AEAEB2] text-center py-10">아직 등록된 책이 없어요</p>
         ) : viewMode === 'shelf' ? (

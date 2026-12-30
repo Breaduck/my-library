@@ -194,8 +194,9 @@ export async function syncMyBooks(books: Book[]): Promise<void> {
   await apiFetch('/books', { method: 'POST', body: JSON.stringify({ books: payload }) });
 }
 
-export async function getFriendBooks(email: string): Promise<SharedBook[]> {
-  const res = await apiFetch(`/books?email=${encodeURIComponent(email)}`);
+// interactive=true는 사용자가 '다시 연결'을 눌렀을 때만 — 만료된 인증을 재발급받아 불러온다.
+export async function getFriendBooks(email: string, interactive = false): Promise<SharedBook[]> {
+  const res = await apiFetch(`/books?email=${encodeURIComponent(email)}`, {}, interactive);
   const data = await res.json() as { books: SharedBook[] };
   return data.books;
 }
