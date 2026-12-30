@@ -64,7 +64,12 @@ export function cleanTitle(raw: string): string {
   let prev = '';
   while (prev !== t) {
     prev = t;
-    t = t.replace(/\s*\([^()]*\)\s*$/, '').replace(/\s*\[[^\]]*\]\s*$/, '').trim();
+    t = t
+      // 카카오는 긴 제목을 '...'으로 잘라 보내 괄호가 닫히지 않은 채 끝나기도 한다
+      .replace(/\s*[(\[][^()\[\]]*(\.{3}|…)\s*$/, '')
+      .replace(/\s*\([^()]*\)\s*$/, '')
+      .replace(/\s*\[[^\]]*\]\s*$/, '')
+      .trim();
   }
   return t || raw.trim();
 }
