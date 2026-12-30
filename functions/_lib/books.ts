@@ -113,6 +113,56 @@ export function dedupe(results: SearchResult[]): SearchResult[] {
   return out;
 }
 
+/* ── 검색어와의 관련도 정렬 ───────────────────────────────────────────────────
+   카카오는 책 소개·목차에 검색어가 스치기만 해도 결과에 넣는다. '급류'를 치면
+   제목과 무관한 책, '2급류 스포츠지도사' 같은 낱말 속 일치가 섞여 나온다.
+   제목·저자에 검색어가 어떻게 들어 있는지로 등급을 매겨 다시 줄 세운다.
+     0 제목이 검색어와 같음        1 저자가 검색어와 같음(또는 제목+저자 조합 일치)
+     2 제목이 검색어로 시작        3 제목 안의 한 낱말이 검색어로 시작
+     4 낱말 중간에 끼어 있음       5 제목·저자 어디에도 없음 */
+function relevanceTier(r: SearchResult, query: string): number {
+  const nq = normalizeTitle(query);
+  if (!nq) return 5;
+  const nt = normalizeTitle(r.title);
+  const authors = r.author.split(',').map((a) => normalizeTitle(a)).filter(Boolean);
+  const na = authors.join('');
+
+  if (nt === nq) return 0;
+  if (authors.includes(nq)) return 1;
+  if (nt.startsWith(nq)) return 2;
+
+  const titleWords = r.title.toLowerCase().split(/[\s\p{P}\p{S}]+/u).filter(Boolean);
+  const queryWords = query.toLowerCase().split(/[\s\p{P}\p{S}]+/u).filter(Boolean);
+
+  if (nt.includes(nq)) {
+    // 검색어 첫 낱말로 시작하는 낱말이 제목에 있으면 온전한 낱말 일치로 본다.
+    return titleWords.some((w) => w.startsWith(queryWords[0] ?? nq)) ? 3 : 4;
+  }
+
+  // 여러 낱말 검색('모순 양귀자'): 낱말이 제목과 저자에 나뉘어 모두 들어 있는 경우
+  if (queryWords.length > 1) {
+    const inTitle = queryWords.filter((w) => nt.includes(w));
+    const inAuthor = queryWords.filter((w) => na.includes(w));
+    const all = queryWords.every((w) => nt.includes(w) || na.includes(w));
+    if (all) return inTitle.length > 0 && inAuthor.length > 0 ? 1 : 3;
+  }
+  if (na.includes(nq)) return 3;
+  return 5;
+}
+
+export function rankByQuery(results: SearchResult[], query: string): SearchResult[] {
+  // 영문 등 한글이 아닌 검색어는 번역서(제목이 한글)가 정답일 때가 많아 공급자 순서를 믿는다.
+  if (!hasHangul(query)) return results;
+  const tiered = results.map((r, i) => ({ r, i, tier: relevanceTier(r, query) }));
+  const strong = tiered.filter((t) => t.tier <= 3).length;
+  // 제목·저자에 맞는 게 하나도 없으면(영문으로 번역서를 찾는 경우 등) 공급자 순서를 그대로 둔다.
+  if (strong === 0 && !tiered.some((t) => t.tier === 4)) return results;
+  return tiered
+    .filter((t) => t.tier <= 3 || (t.tier === 4 && strong < 5))
+    .sort((a, b) => a.tier - b.tier || a.i - b.i)
+    .map((t) => t.r);
+}
+
 async function getJson<T>(url: string, init?: RequestInit, timeoutMs = 6000): Promise<T | null> {
   try {
     const res = await fetch(url, { ...init, signal: AbortSignal.timeout(timeoutMs) });
@@ -171,7 +221,7 @@ export async function searchKakaoDetailed(query: string, rawKey: string): Promis
 
   const digits = query.replace(/[-\s]/g, '');
   const isIsbn = /^(\d{13}|\d{9}[\dXx])$/.test(digits);
-  const params = new URLSearchParams({ query: isIsbn ? digits : query, size: '20' });
+  const params = new URLSearchParams({ query: isIsbn ? digits : query, size: '50' });
   if (isIsbn) params.set('target', 'isbn');
 
   let docs: KakaoDoc[] = [];

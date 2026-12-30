@@ -5,7 +5,7 @@
 // 필요한 환경변수(Cloudflare Pages 시크릿):
 //   KAKAO_REST_API_KEY   — developers.kakao.com 앱의 REST API 키 (한국 책 검색의 핵심)
 //   GOOGLE_BOOKS_API_KEY — 선택. 외서·쪽수 보강용. 없으면 익명 호출이라 대개 429로 실패한다.
-import { BookEnv, SearchResult, dedupe, searchKakaoDetailed, searchGoogle, searchOpenLibrary } from '../_lib/books';
+import { BookEnv, SearchResult, dedupe, rankByQuery, searchKakaoDetailed, searchGoogle, searchOpenLibrary } from '../_lib/books';
 
 function respond(results: SearchResult[], source: string, kakao = 'no-key'): Response {
   return new Response(JSON.stringify(results), {
@@ -30,11 +30,11 @@ export const onRequestGet: PagesFunction<BookEnv> = async ({ request, env }) => 
   if (env.KAKAO_REST_API_KEY) {
     const outcome = await searchKakaoDetailed(query, env.KAKAO_REST_API_KEY);
     kakao = outcome.diag;
-    const results = dedupe(outcome.results);
+    const results = rankByQuery(dedupe(outcome.results), query);
     if (results.length > 0) return respond(results.slice(0, 15), 'kakao', kakao);
   }
 
-  const google = dedupe(await searchGoogle(query, env.GOOGLE_BOOKS_API_KEY));
+  const google = rankByQuery(dedupe(await searchGoogle(query, env.GOOGLE_BOOKS_API_KEY)), query);
   if (google.length > 0) return respond(google.slice(0, 15), 'google', kakao);
 
   const open = dedupe(await searchOpenLibrary(query));
