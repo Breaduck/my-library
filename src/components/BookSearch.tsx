@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { searchBooks } from '@/lib/bookApi';
 import { BookSearchResult } from '@/types';
+import ImageLightbox from '@/components/ImageLightbox';
 
 interface Props {
   onSelect: (result: BookSearchResult) => void;
@@ -19,6 +20,7 @@ export default function BookSearch({ onSelect, initialQuery = '' }: Props) {
   const [results, setResults] = useState<BookSearchResult[]>([]);
   const [loading, setLoading] = useState(false);
   const [open, setOpen] = useState(false);
+  const [zoomed, setZoomed] = useState<BookSearchResult | null>(null);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const wrapperRef = useRef<HTMLDivElement>(null);
   // 가장 최근에 보낸 검색의 번호 — 늦게 도착한 옛 응답이 새 결과를 덮어쓰지 못하게 한다.
@@ -102,28 +104,41 @@ export default function BookSearch({ onSelect, initialQuery = '' }: Props) {
           style={{ boxShadow: '0 8px 32px rgba(0,0,0,0.14)' }}
         >
           {results.map((result, i) => (
-            <button
+            <div
               key={i}
-              type="button"
-              onClick={() => handleSelect(result)}
-              className="w-full flex items-center gap-3 px-4 py-3 hover:bg-[#F5F5F7] transition-colors text-left border-b border-gray-50 last:border-0"
+              className="flex items-stretch hover:bg-[#F5F5F7] transition-colors border-b border-gray-50 last:border-0"
             >
-              {result.coverUrl ? (
-                <img
-                  src={result.coverUrl}
-                  alt={result.title}
-                  className="w-9 h-12 object-cover rounded-md flex-shrink-0"
-                />
-              ) : (
-                <div className="w-9 h-12 rounded-md bg-gray-100 flex items-center justify-center text-xs text-gray-400 font-bold flex-shrink-0">
-                  {result.title.slice(0, 1)}
-                </div>
+              {/* 표지를 누르면 확대, 나머지 영역을 누르면 책 선택 */}
+              {result.coverUrl && (
+                <button
+                  type="button"
+                  onClick={() => setZoomed(result)}
+                  aria-label={`${result.title} 표지 크게 보기`}
+                  className="pl-4 pr-3 py-3 flex-shrink-0 cursor-zoom-in"
+                >
+                  <img
+                    src={result.coverUrl}
+                    alt=""
+                    className="w-9 h-12 object-cover rounded-md"
+                  />
+                </button>
               )}
-              <div className="flex-1 min-w-0">
-                <p className="text-sm font-medium text-[#1D1D1F] truncate">{result.title}</p>
-                <p className="text-xs text-[#6E6E73] truncate mt-0.5">{result.author}</p>
-              </div>
-            </button>
+              <button
+                type="button"
+                onClick={() => handleSelect(result)}
+                className={`flex-1 min-w-0 flex items-center gap-3 py-3 pr-4 text-left ${result.coverUrl ? '' : 'pl-4'}`}
+              >
+                {!result.coverUrl && (
+                  <div className="w-9 h-12 rounded-md bg-gray-100 flex items-center justify-center text-xs text-gray-400 font-bold flex-shrink-0">
+                    {result.title.slice(0, 1)}
+                  </div>
+                )}
+                <div className="flex-1 min-w-0">
+                  <p className="text-sm font-medium text-[#1D1D1F] truncate">{result.title}</p>
+                  <p className="text-xs text-[#6E6E73] truncate mt-0.5">{result.author}</p>
+                </div>
+              </button>
+            </div>
           ))}
         </div>
       )}
@@ -136,6 +151,11 @@ export default function BookSearch({ onSelect, initialQuery = '' }: Props) {
           <p className="text-sm text-[#6E6E73]">검색 결과가 없어요</p>
           <p className="text-xs text-[#AEAEB2] mt-1">아래에 직접 입력해보세요</p>
         </div>
+      )}
+
+      {/* wrapperRef 안에 두어야 확대 화면을 눌러 닫을 때 검색 목록이 같이 닫히지 않는다 */}
+      {zoomed && (
+        <ImageLightbox src={zoomed.coverUrl} alt={zoomed.title} fit="contain" onClose={() => setZoomed(null)} />
       )}
     </div>
   );

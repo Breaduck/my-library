@@ -8,8 +8,9 @@ function hiRes(src: string): string {
   return src;
 }
 
-// 프로필 사진 등을 크게 확대해서 보여주는 오버레이. 배경/닫기 버튼을 누르면 닫힌다.
-export default function ImageLightbox({ src, alt = '', onClose }: { src: string; alt?: string; onClose: () => void }) {
+// 프로필 사진·책 표지를 크게 확대해서 보여주는 오버레이. 배경/닫기 버튼을 누르면 닫힌다.
+// fit='square'는 정사각형으로 채우고(프로필), 'contain'은 원본 비율 그대로 자르지 않는다(책 표지).
+export default function ImageLightbox({ src, alt = '', fit = 'square', onClose }: { src: string; alt?: string; fit?: 'square' | 'contain'; onClose: () => void }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
     window.addEventListener('keydown', onKey);
@@ -20,10 +21,15 @@ export default function ImageLightbox({ src, alt = '', onClose }: { src: string;
     <div className="fixed inset-0 z-[60] bg-black/80 backdrop-blur-sm flex items-center justify-center p-6"
       onClick={onClose}>
       <img src={hiRes(src)} alt={alt} referrerPolicy="no-referrer"
-        className="rounded-3xl object-cover"
-        style={{ width: 'min(92vw, 78vh)', height: 'min(92vw, 78vh)', boxShadow: '0 24px 80px rgba(0,0,0,0.5)' }}
+        className={fit === 'contain' ? 'rounded-xl object-contain' : 'rounded-3xl object-cover'}
+        style={{
+          ...(fit === 'contain'
+            ? { width: 'auto', maxWidth: '100%', height: 'min(78vh, 120vw)' }
+            : { width: 'min(92vw, 78vh)', height: 'min(92vw, 78vh)' }),
+          boxShadow: '0 24px 80px rgba(0,0,0,0.5)',
+        }}
         onClick={(e) => e.stopPropagation()} />
-      <button onClick={onClose} aria-label="닫기"
+      <button type="button" onClick={onClose} aria-label="닫기"
         className="absolute top-5 right-5 w-10 h-10 rounded-full bg-white/15 text-white flex items-center justify-center backdrop-blur-md active:scale-95 transition-transform">
         <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
